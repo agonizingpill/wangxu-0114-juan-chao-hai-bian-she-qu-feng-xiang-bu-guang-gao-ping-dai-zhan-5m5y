@@ -57,12 +57,24 @@ def inspect(conn,data):
     return {"cloth":cloth(conn,item["code"]),"proof":latest(conn,item["code"])}
 
 
-def clearance(conn,current,as_of):
+def live_reservation(conn,key):
+    """The active batch reservation holding this physical cloth, if any."""
+    row=conn.execute(
+        "SELECT docket,plan FROM batch_reservations WHERE cloth=? AND state='reserved' LIMIT 1",
+        (key,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def clearance(conn,current,as_of,owner_docket=None):
     proof=latest(conn,current["code"])
     if current["state"]!="stored" or not proof or not (proof["fit"] and proof["fabric_dry"]):
         raise BusinessError("Cloth needs a currently dry same-rig witness")
     if not 0<=as_of-proof["observed"]<=7200:
         raise BusinessError("Cloth witness is stale or not yet observed at this time")
+    holding=live_reservation(conn,current["code"])
+    if holding is not None and holding["docket"]!=owner_docket:
+        raise BusinessError("Cloth is already reserved for another pending display")
     return proof
 
 
@@ -74,9 +86,9 @@ def compatible(current,point):
     return None
 
 
-def use(conn,key,as_of):
+def use(conn,key,as_of,owner_docket=None):
     current=cloth(conn,key)
-    clearance(conn,current,as_of)
+    clearance(conn,current,as_of,owner_docket=owner_docket)
     conn.execute("UPDATE wind_cloths SET state='mounted',version=version+1 WHERE code=?",(key,))
     transition(conn,key,"cloth-mounted","signed alternative position")
     return cloth(conn,key)

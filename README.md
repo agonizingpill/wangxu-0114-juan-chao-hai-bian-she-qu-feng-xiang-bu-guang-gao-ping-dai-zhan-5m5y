@@ -20,6 +20,7 @@
 
 ```sh
 python3 -m app demo
+python3 -m app batch-demo
 python3 -m unittest discover -s tests -q
 python3 -m app seed
 python3 -m app call shore-map --role viewer
@@ -29,4 +30,4 @@ docker compose up -d --build --wait
 
 `POST /session` 传 `role` 与 `password` 取得演示令牌，三密码为 `admin-demo`、`operator-demo`、`viewer-demo`。命令通过 `POST /commands/<command>` 执行。 `GET /health` 返回健康， `python3 -m app commands --role operator` 列出操作集。
 
-仅使用 Python 3.11.2 标准库，SQLite 保存各类现场证据和状态，运行配置与访问规则见 docs。 [物料和占位](docs/shore-constraints.md) [排序和复盘](docs/rolling-stage-model.md) [现场签领](docs/field-signoff.md)。MIT License。
+仅使用 Python 3.11.2 标准库，SQLite 保存各类现场证据和状态，运行配置与访问规则见 docs。 [物料和占位](docs/shore-constraints.md) [排序和复盘](docs/rolling-stage-model.md) [现场签领](docs/field-signoff.md) [批量合排与预留](docs/batch-planning.md)。MIT License。

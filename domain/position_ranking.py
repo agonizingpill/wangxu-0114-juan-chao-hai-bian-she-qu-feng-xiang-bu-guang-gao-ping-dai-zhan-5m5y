@@ -48,17 +48,17 @@ def agreement(samples,gust,as_of):
     return chance,weighted
 
 
-def candidates(conn,showing,as_of):
+def candidates(conn,showing,as_of,exclude_plan=None):
     if showing["state"]!="waiting" or as_of>=showing["starts"]:
         raise BusinessError("Select display alternatives while a performance is waiting and upcoming")
     cloth=cloth_ledger.cloth(conn,showing["cloth"])
-    stamp=cloth_ledger.clearance(conn,cloth,as_of)
+    stamp=cloth_ledger.clearance(conn,cloth,as_of,owner_docket=showing["code"])
     accepted=[]
     blocked={}
     identity=[]
     for item in shore_map.public_map(conn,{})["positions"]:
         place=item["code"]
-        remaining=shore_map.current_load(conn,showing,place)
+        remaining=shore_map.current_load(conn,showing,place,exclude_plan=exclude_plan)
         wind,restriction=wind_windows.select(conn,item["sector"],showing["starts"],showing["ends"],as_of)
         movement=cloth_ledger.compatible(cloth,item)
         if item["state"]!="ready":
@@ -97,7 +97,8 @@ def reflow(conn,data):
     showing=docket(conn,code(data,"docket"))
     as_of=integer(data,"as_of")
     limit=integer(data,"limit",minimum=1,maximum=15)
-    accepted,blocked,stamp=candidates(conn,showing,as_of)
+    exclude_plan=code(data,"exclude_plan") if data.get("exclude_plan") else None
+    accepted,blocked,stamp=candidates(conn,showing,as_of,exclude_plan=exclude_plan)
     ranked=sorted(accepted,key=lambda item:(-item["score"],item["position"]))[:limit]
     result={"quote":identifier,"docket":showing["code"],"as_of":as_of,"options":ranked,"blocked":blocked,"snapshot":stamp}
     conn.execute("INSERT INTO reroute_quotes VALUES(?,?,?,?,?,?)",

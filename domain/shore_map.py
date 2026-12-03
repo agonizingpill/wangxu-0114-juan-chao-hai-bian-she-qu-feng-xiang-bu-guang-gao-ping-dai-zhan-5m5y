@@ -55,7 +55,8 @@ def set_state(conn,data):
     return point(conn,item["code"])
 
 
-def occupied(conn,key,start,end):
+def busy_intervals(conn,key,start,end,exclude_docket=None,exclude_plan=None):
+    """Overlapping occupancy from obstructions, signed shows and live batch reservations."""
     booked=conn.execute(
         """
         SELECT starts,ends,occupants AS crowd FROM site_obstructions
@@ -63,14 +64,22 @@ def occupied(conn,key,start,end):
         UNION ALL
         SELECT d.starts,d.ends,d.crowd FROM reshuffle_signatures s JOIN stage_dockets d ON d.code=s.docket
         WHERE s.destination=? AND d.state='confirmed' AND d.starts<? AND d.ends>?
-        """,(key,end,start,key,end,start),
+        UNION ALL
+        SELECT d.starts,d.ends,d.crowd FROM batch_reservations r JOIN stage_dockets d ON d.code=r.docket
+        WHERE r.destination=? AND r.state='reserved' AND d.starts<? AND d.ends>?
+          AND (? IS NULL OR r.docket<>?)
+          AND (? IS NULL OR r.plan<>?)
+        """,(key,end,start,key,end,start,key,end,start,
+             exclude_docket,exclude_docket,exclude_plan,exclude_plan),
     )
+    return [(max(start,row["starts"]),min(end,row["ends"]),row["crowd"]) for row in booked]
+
+
+def occupied(conn,key,start,end,exclude_docket=None,exclude_plan=None):
     deltas={}
-    for interval in booked:
-        onset=max(start,interval["starts"])
-        finish=min(end,interval["ends"])
-        deltas[onset]=deltas.get(onset,0)+interval["crowd"]
-        deltas[finish]=deltas.get(finish,0)-interval["crowd"]
+    for onset,finish,crowd in busy_intervals(conn,key,start,end,exclude_docket,exclude_plan):
+        deltas[onset]=deltas.get(onset,0)+crowd
+        deltas[finish]=deltas.get(finish,0)-crowd
     running=peak=0
     for stamp in sorted(deltas):
         running+=deltas[stamp]
@@ -127,9 +136,11 @@ def public_map(conn,data):
     return {"positions":results}
 
 
-def current_load(conn,docket,point_key):
+def current_load(conn,docket,point_key,exclude_plan=None):
     position=point(conn,point_key)
-    used=occupied(conn,point_key,docket["starts"],docket["ends"])
+    # A display's own soft reservation is capacity it holds, not competition against itself.
+    used=occupied(conn,point_key,docket["starts"],docket["ends"],
+                  exclude_docket=docket["code"],exclude_plan=exclude_plan)
     return position["capacity"]-used
 
 

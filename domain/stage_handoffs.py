@@ -54,14 +54,20 @@ def sign(conn,data):
     docket=position_ranking.docket(conn,from_quote["docket"])
     position=code(data,"destination")
     when=integer(data,"as_of")
+    exclude_plan=code(data,"exclude_plan") if data.get("exclude_plan") else None
     if when<from_quote["as_of"]:
         raise BusinessError("Cannot sign before this proposal was prepared")
     draft=next((row for row in from_quote["options"] if row["position"]==position),None)
     if not draft:
         raise BusinessError("Choose an actual quoted alternative position")
-    active,_,checksum=position_ranking.candidates(conn,docket,when)
+    active,_,checksum=position_ranking.candidates(conn,docket,when,exclude_plan=exclude_plan)
     if checksum!=from_quote["snapshot"] or position not in {row["position"] for row in active}:
         raise BusinessError("Wind, occupancy or cloth conditions changed; recompute the route")
+    # Hard capacity still counts every sibling reservation, excluding this docket's own hold.
+    place=shore_map.point(conn,position)
+    if shore_map.occupied(conn,position,docket["starts"],docket["ends"],
+                          exclude_docket=docket["code"])+docket["crowd"]>place["capacity"]:
+        raise BusinessError("Joint reservations exceed this point's physical capacity")
     proof=marker(conn,code(data,"witness"))
     actual=cloth_ledger.cloth(conn,docket["cloth"])
     same=(proof["docket"],proof["destination"],proof["bulletin"],proof["fitting_purpose"])
@@ -69,7 +75,7 @@ def sign(conn,data):
         raise BusinessError("The field witness must match this available position, current wind and cloth purpose")
     if not 0<=when-proof["observed"]<=900:
         raise BusinessError("On-site witness must be current within fifteen minutes")
-    cloth_ledger.use(conn,actual["code"],when)
+    cloth_ledger.use(conn,actual["code"],when,owner_docket=docket["code"])
     conn.execute("INSERT INTO reshuffle_signatures VALUES(?,?,?,?,?,?)",
                  (identifier,docket["code"],position,from_quote["quote"],proof["code"],when))
     conn.execute("UPDATE stage_dockets SET state='confirmed' WHERE code=?",(docket["code"],))
@@ -116,6 +122,10 @@ def revoke_waiting(conn,data):
     if current["state"]!="waiting":
         raise BusinessError("Only a waiting display can be withdrawn without a recovery witness")
     conn.execute("UPDATE stage_dockets SET state='cancelled' WHERE code=?",(current["code"],))
+    conn.execute(
+        "UPDATE batch_reservations SET state='released' WHERE docket=? AND state='reserved'",
+        (current["code"],),
+    )
     transition(conn,current["code"],"performance-cancelled",code(data,"reference"))
     return position_ranking.docket(conn,current["code"])
 
